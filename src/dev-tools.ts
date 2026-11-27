@@ -11,6 +11,7 @@ type DataOf<T extends Smart40EventType> = Smart40EventData[T];
 
 const SAMPLES: Smart40EventData = {
   "machine.telemetry": {
+    station: "estoque",
     status: "RUNNING",
     mode: "AUTOMATIC",
     emergencyActive: false,

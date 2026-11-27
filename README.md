@@ -8,12 +8,22 @@
 
 Pacote compartilhado pelos módulos da [Estação SMART 4.0](https://github.com/ffe-senai/estacao-smart):
 
-- **Contrato** (`schemaVersion` `0.1.0`): tipos dos eventos da Planta N2 (telemetria da máquina e do robô, rastreabilidade, expedição, comandos simulados e estado da conexão).
+- **Contrato** (`schemaVersion` `0.2.0`): tipos dos eventos da Planta N2 (telemetria de cada estação e do robô, rastreabilidade, expedição, comandos e estado da conexão).
 - **Bus:** `on` e `emit` sobre `window` com `CustomEvent`, no nome `smart40:<type>`.
 - **Dev-tools:** Web Component `<smart40-devtools>` para disparar eventos, ver o log e simular cenários.
 
-> ⚠️ **Contrato preliminar (Sprint 1)**<br>
-> Escopo mock/local. **Não** autoriza comandos em CLP, robô ou planta física. Todo `command.requested` deve ter `simulation: true`.
+> ⚠️ **Comandos na planta física**<br>
+> `command.requested` com `simulation: true` nunca chega ao CLP. Com `simulation: false`, quem decide é o agente local, que só escreve no CLP com `PERMITIR_ESCRITA=true` — ligar apenas na Fase 3 do protocolo NR10/NR12, com o instrutor presente.
+
+### Mudanças da 0.2.0 (breaking)
+
+| Mudança | Impacto |
+|---|---|
+| `station` (`estoque \| processo \| montagem \| expedicao`) obrigatório em `machine.telemetry` | Quem cria esse evento precisa informar a estação |
+| `OFFLINE` em `MachineStatus` | CLP sem resposta; `switch` exaustivo ganha um caso |
+| `station?` em `command.requested` | Estação de destino do comando (opcional) |
+| `simulation: boolean` em `command.requested` | Antes era sempre `true` |
+| `STATIONS` exportado | Lista das estações, para selects e validação |
 
 ## Instalação
 
@@ -28,7 +38,7 @@ import { on, emit, createEvent } from "@ffe-senai/smart40";
 
 // Assinar: retorna a função que cancela a assinatura
 const off = on("machine.telemetry", (event) => {
-  console.log(event.data.status);
+  if (event.data.station === "montagem") console.log(event.data.status);
 });
 
 // Publicar: createEvent monta o envelope (schemaVersion, eventId, timestamp, source)
