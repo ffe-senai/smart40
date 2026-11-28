@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "description": "Contrato de eventos SMART 4.0, bus (window CustomEvent) e dev-tools para os módulos da Estação SMART 4.0",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
