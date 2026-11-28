@@ -10,6 +10,7 @@ Pacote compartilhado pelos módulos da [Estação SMART 4.0](https://github.com/
 
 - **Contrato** (`schemaVersion` `0.2.0`): tipos dos eventos da Planta N2 (telemetria de cada estação e do robô, rastreabilidade, expedição, comandos e estado da conexão).
 - **Bus:** `on` e `emit` sobre `window` com `CustomEvent`, no nome `smart40:<type>`.
+- **Cliente do broker:** `connectBroker`, a única conexão WebSocket da página com a planta.
 - **Dev-tools:** Web Component `<smart40-devtools>` para disparar eventos, ver o log e simular cenários.
 
 > ⚠️ **Comandos na planta física**<br>
@@ -63,6 +64,34 @@ Os tipos do contrato (`Smart40Event`, `MachineTelemetryEvent`, `CommandRequested
 | `createEvent(type, data, source?)` | Monta o envelope de um evento (`source` padrão: `"mock"`) |
 | `EVENT_TYPES` | Lista de todos os tipos do contrato |
 | `EVENT_PREFIX` | `"smart40:"`, prefixo do `CustomEvent` no `window` |
+| `connectBroker(url, options?)` | Conecta ao broker (só no App Shell). Veja [Cliente do broker](#cliente-do-broker) |
+
+## Cliente do broker
+
+O App Shell chama `connectBroker` **uma vez**. Os módulos nunca abrem conexão: só usam `on` e `emit`.
+
+```ts
+import { connectBroker } from "@ffe-senai/smart40";
+
+const broker = connectBroker("wss://smart40-broker.onrender.com?token=unidade1-grupo1");
+broker.state; // "CONNECTING" | "CONNECTED" | "DISCONNECTED" | "STALE"
+broker.close();
+```
+
+| Sentido | O que acontece |
+|---|---|
+| Broker → bus | Telemetria (`machine.telemetry`, `robot.telemetry`, `traceability.piece-scanned`, `expedition.metrics`) e `command.ack` viram `emit` |
+| Bus → broker | Todo `command.requested` emitido por um módulo é enviado ao broker. Sem conexão, volta um `command.ack` `REJECTED` na hora |
+| Estado | `connection.state` a cada mudança: `CONNECTING`, `CONNECTED`, `DISCONNECTED` e `STALE` (conexão aberta, sem telemetria há mais de `staleAfterMs`). Leva `lastTelemetryAt` quando já chegou telemetria |
+
+Mensagens descartadas: JSON inválido, `type` fora do contrato, `schemaVersion` diferente da do pacote, e `command.requested`/`connection.state` vindos do broker (esses dois são da página). Os erros do broker (`{ tipo: "erro" }`) vão para o `console.warn`.
+
+Reconexão com backoff exponencial: 1 s, 2 s, 4 s… até `maxBackoffMs`. Não reconecta quando o broker fecha com `4001` (token inválido) ou `4002` (outra conexão com o mesmo token assumiu). Chamar `connectBroker` de novo fecha a conexão anterior.
+
+| Opção | Padrão | Uso |
+|---|---|---|
+| `staleAfterMs` | `3000` | Tempo sem telemetria até `STALE` (6 ciclos de 500 ms) |
+| `maxBackoffMs` | `15000` | Teto da espera entre tentativas |
 
 ## Dev-tools
 
@@ -99,3 +128,4 @@ A publicação usa o [trusted publishing](https://docs.npmjs.com/trusted-publish
 |---|---|
 | `npm run check` | Tipagem TypeScript |
 | `npm run build` | Gera o `dist/` |
+| `npm test` | Build e testes do `connectBroker` contra um broker de teste (Node 22+) |
