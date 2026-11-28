@@ -24,7 +24,8 @@
     "build": "tsc",
     "check": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test",
+    "prepare": "tsc"
   },
   "repository": {
     "type": "git",
