@@ -56,5 +56,15 @@
     "react": {
       "optional": true
     }
+  },
+  "typesVersions": {
+    "*": {
+      "react": [
+        "./dist/react.d.ts"
+      ],
+      "dev-tools": [
+        "./dist/dev-tools.d.ts"
+      ]
+    }
   }
 }
