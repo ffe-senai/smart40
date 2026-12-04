@@ -28,6 +28,11 @@ jobs:
       - name: Check
         run: npm run check
 
+      - name: Test
+        run: |
+          npx playwright install --with-deps chromium
+          npm test
+
       - name: Tag must match package version
         run: |
           version=$(node -p "require('./package.json').version")

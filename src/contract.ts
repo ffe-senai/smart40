@@ -1,12 +1,16 @@
 /**
- * SMART 4.0 / Planta N2 — contrato preliminar v0.1.0
- * Escopo: mock/local de Sprint 1. NÃO autoriza comandos em CLP, robô ou planta física.
+ * SMART 4.0 / Planta N2 — contrato v0.2.0
+ * Comandos com `simulation: true` nunca chegam ao CLP. Com `simulation: false`, só o agente local
+ * decide se escreve no CLP (escrita desligada por padrão; ligar apenas com o instrutor presente).
  * Campos, unidades, enums e origem devem ser validados com o responsável técnico e Swagger.
  */
-export const SCHEMA_VERSION = "0.1.0" as const;
+export const SCHEMA_VERSION = "0.2.0" as const;
 
 export type ISODateTime = string;
 export type EventSource = "mock" | "gateway";
+/** Estações da bancada N2 (CLPs .10, .20, .30 e .40). */
+export const STATIONS = ["estoque", "processo", "montagem", "expedicao"] as const;
+export type StationId = (typeof STATIONS)[number];
 export type ModuleId = "shell" | "ihm" | "robot" | "traceability" | "expedition";
 export type MachineStatus =
   | "IDLE"
@@ -15,7 +19,8 @@ export type MachineStatus =
   | "MAINTENANCE"
   | "EMERGENCY"
   | "SAFETY_FAULT"
-  | "UNKNOWN";
+  | "UNKNOWN"
+  | "OFFLINE";
 export type OperatingMode = "MANUAL" | "AUTOMATIC" | "MAINTENANCE";
 
 export interface EventEnvelope<TType extends string, TData> {
@@ -30,6 +35,7 @@ export interface EventEnvelope<TType extends string, TData> {
 export type MachineTelemetryEvent = EventEnvelope<
   "machine.telemetry",
   {
+    station: StationId;
     status: MachineStatus;
     mode: OperatingMode;
     emergencyActive: boolean;
@@ -92,15 +98,17 @@ export type CommandAction =
   | "ORDER_RELEASE"
   | "PALLETIZE";
 
-/** Sprint 1: todas as solicitações precisam permanecer explicitamente simuladas. */
+/** `simulation: true` nunca chega ao CLP; `false` só é executado se o agente local permitir escrita. */
 export type CommandRequestedEvent = EventEnvelope<
   "command.requested",
   {
     commandId: string;
     target: CommandTarget;
+    /** Estação de destino; obrigatória para o agente executar um comando real (exceto EMERGENCY_STOP). */
+    station?: StationId;
     action: CommandAction;
     sourceModule: Exclude<ModuleId, "shell">;
-    simulation: true;
+    simulation: boolean;
     parameters?: Record<string, string | number | boolean>;
   }
 >;
@@ -137,6 +145,7 @@ export const mockMachineTelemetry: MachineTelemetryEvent = {
   timestamp: "2026-10-07T15:00:00.000Z",
   source: "mock",
   data: {
+    station: "estoque",
     status: "IDLE",
     mode: "MANUAL",
     emergencyActive: false,

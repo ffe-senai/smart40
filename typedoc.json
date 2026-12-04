@@ -1,0 +1,11 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/index.ts", "src/react.ts", "src/ui-kit/index.ts", "src/ui-kit/elements.ts", "src/dev-tools.ts"],
+  "out": "docs",
+  "name": "@ffe-senai/smart40",
+  "readme": "README.md",
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "includeVersion": true,
+  "navigationLinks": { "GitHub": "https://github.com/ffe-senai/smart40" }
+}
