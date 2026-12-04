@@ -1,13 +1,20 @@
 import { EVENT_TYPES, createEvent, emit, on, type Smart40EventType } from "./bus.js";
 import { SCHEMA_VERSION, type ConnectionState, type Smart40Event } from "./contract.js";
+import { notify } from "./notify.js";
+import { commandBlockReason, createSafeStateMonitor } from "./safe-state.js";
+import { validateEvent } from "./validate.js";
 
 /**
  * Cliente WebSocket do broker: a única conexão da página com a planta.
  * Quem chama é o App Shell, uma vez; os módulos só usam `on` e `emit`.
  *
  * - Reconecta com backoff exponencial (1s, 2s, 4s... até `maxBackoffMs`).
- * - Repassa ao bus (`emit`) a telemetria e os `command.ack` que chegam do broker.
- * - Envia ao broker os `command.requested` emitidos pelos módulos.
+ * - Valida os eventos que chegam do broker (`validateEvent`); os inválidos são descartados e logados.
+ * - Repassa ao bus (`emit`) a telemetria e os `command.ack` válidos.
+ * - Envia ao broker os `command.requested` emitidos pelos módulos, exceto os bloqueados pelo Safe State
+ *   (`commandBlockReason`), que recebem `command.ack` REJECTED com o motivo.
+ * - Calcula o Safe State (`getSafeState`) e publica as notificações dele (`notify`).
+ * - Mensagens `{ tipo: "erro" }` do broker viram notificação.
  * - Publica `connection.state`: CONNECTING, CONNECTED, DISCONNECTED e STALE (conexão aberta, mas sem
  *   telemetria há mais de `staleAfterMs`).
  */
@@ -17,6 +24,8 @@ export interface BrokerOptions {
   staleAfterMs?: number;
   /** Teto do backoff de reconexão. Padrão: 15000 ms. */
   maxBackoffMs?: number;
+  /** Tempo com telemetria boa antes de sair do Safe State. Padrão: 1000 ms. */
+  settleMs?: number;
 }
 
 export interface BrokerConnection {
@@ -45,24 +54,42 @@ const NO_RETRY: Record<number, string> = {
 
 let active: BrokerConnection | null = null;
 
-/** Converte a mensagem recebida em evento do contrato, ou null se ela não for um. */
+/** Descartes por tipo, para não inundar o console quando um publicador manda tudo errado. */
+const dropped = new Map<string, number>();
+function drop(kind: string, detail: string) {
+  const count = (dropped.get(kind) ?? 0) + 1;
+  dropped.set(kind, count);
+  if (count === 1 || count % 100 === 0) console.warn(`[smart40] descartado (${kind}, ${count}x): ${detail}`);
+}
+
+/** Converte a mensagem recebida em evento do contrato, ou null se ela não for um válido. */
 function parse(raw: unknown): Smart40Event | null {
   if (typeof raw !== "string") return null;
   let msg: unknown;
   try {
     msg = JSON.parse(raw);
   } catch {
+    drop("JSON", raw.slice(0, 120));
     return null;
   }
   if (typeof msg !== "object" || msg === null) return null;
   const event = msg as Partial<Smart40Event> & { tipo?: unknown; mensagem?: unknown };
   if (event.tipo === "erro") {
     console.warn("[smart40] broker:", event.mensagem);
+    notify({ level: "warning", title: "Erro do broker", message: String(event.mensagem), source: "shell" });
     return null;
   }
-  if (!INBOUND.has(event.type as Smart40EventType) || typeof event.data !== "object" || event.data === null) return null;
+  if (!INBOUND.has(event.type as Smart40EventType)) {
+    drop(String(event.type), "tipo fora do contrato");
+    return null;
+  }
   if (event.schemaVersion !== SCHEMA_VERSION) {
-    console.warn(`[smart40] evento ${event.type} com schemaVersion ${event.schemaVersion}; esperado ${SCHEMA_VERSION}`);
+    drop(String(event.type), `schemaVersion ${event.schemaVersion}; esperado ${SCHEMA_VERSION}`);
+    return null;
+  }
+  const problem = validateEvent(event as Smart40Event);
+  if (problem) {
+    drop(String(event.type), problem);
     return null;
   }
   return event as Smart40Event;
@@ -73,7 +100,7 @@ function parse(raw: unknown): Smart40Event | null {
  * @param url URL do broker com o token, ex.: `wss://smart40-broker.onrender.com?token=unidade1-grupo1`
  */
 export function connectBroker(url: string, options: BrokerOptions = {}): BrokerConnection {
-  const { staleAfterMs = 3000, maxBackoffMs = 15000 } = options;
+  const { staleAfterMs = 3000, maxBackoffMs = 15000, settleMs = 1000 } = options;
   if (active) {
     console.warn("[smart40] connectBroker chamado de novo: a conexão anterior foi fechada");
     active.close();
@@ -86,10 +113,12 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
   let lastTelemetryAt: string | undefined;
   let lastTelemetryMs = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const safety = createSafeStateMonitor(settleMs);
 
   const setState = (next: ConnectionState) => {
     if (next === state) return;
     state = next;
+    safety.connection(state);
     emit(createEvent("connection.state", lastTelemetryAt ? { state, lastTelemetryAt } : { state }, "gateway"));
   };
 
@@ -111,6 +140,7 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
         lastTelemetryMs = Date.now();
         lastTelemetryAt = event.timestamp;
         if (state === "STALE") setState("CONNECTED");
+        if (event.type === "machine.telemetry" || event.type === "robot.telemetry") safety.telemetry(event);
       }
       emit(event);
     };
@@ -122,6 +152,7 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
       const reason = NO_RETRY[close.code];
       if (reason) {
         console.error(`[smart40] broker fechou a conexão (${close.code}): ${reason}. Sem nova tentativa.`);
+        safety.authFailed(`Broker fechou a conexão (${close.code}): ${reason}. Recarregue a página para tentar de novo.`);
         return;
       }
       const wait = Math.min(1000 * 2 ** attempts, maxBackoffMs);
@@ -133,20 +164,20 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
   // Telemetria congelada: conexão aberta, mas nada chegando.
   const staleTimer = setInterval(() => {
     if (state === "CONNECTED" && Date.now() - lastTelemetryMs > staleAfterMs) setState("STALE");
+    safety.tick();
   }, 1000);
 
-  // Comandos dos módulos vão para o broker; sem conexão, a resposta é REJECTED na hora.
+  // Comandos dos módulos vão para o broker; bloqueados pelo Safe State ou sem conexão, a resposta é REJECTED na hora.
   const offCommands = on("command.requested", (event) => {
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(event));
+    if (event.source === "gateway") return; // nunca reenviar o que veio de fora
+    const blocked =
+      socket?.readyState === WebSocket.OPEN ? commandBlockReason(event.data.action) : "Sem conexão com o broker";
+    if (!blocked) {
+      socket!.send(JSON.stringify(event));
       return;
     }
     emit(
-      createEvent(
-        "command.ack",
-        { commandId: event.data.commandId, result: "REJECTED", message: "Sem conexão com o broker" },
-        "gateway",
-      ),
+      createEvent("command.ack", { commandId: event.data.commandId, result: "REJECTED", message: blocked }, "gateway"),
     );
   });
 
@@ -163,6 +194,7 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
       socket?.close();
       socket = null;
       setState("DISCONNECTED");
+      safety.dispose();
       if (active === connection) active = null;
     },
   };

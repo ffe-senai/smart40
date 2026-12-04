@@ -6,7 +6,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { WebSocketServer } from "ws";
 
 globalThis.window = new EventTarget();
-const { connectBroker, createEvent, emit, on } = await import("../dist/index.js");
+const { connectBroker, createEvent, emit, getSafeState, on } = await import("../dist/index.js");
 
 let server;
 let url;
@@ -74,9 +74,11 @@ test("descarta mensagem inválida, versão errada e eventos que não vêm do bro
 
 test("envia command.requested ao broker e recebe o command.ack", async () => {
   const client = nextClient();
-  conn = connectBroker(url);
+  conn = connectBroker(url, { settleMs: 0 });
   const ws = await client;
   await until(() => conn.state === "CONNECTED");
+  ws.send(JSON.stringify(telemetry()));
+  await until(() => !getSafeState().active);
   const acks = [];
   on("command.ack", (e) => acks.push(e.data));
   const sent = once(ws, "message");

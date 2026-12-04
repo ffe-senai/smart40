@@ -11,6 +11,8 @@ Pacote compartilhado pelos módulos da [Estação SMART 4.0](https://github.com/
 - **Contrato** (`schemaVersion` `0.2.0`): tipos dos eventos da Planta N2 (telemetria de cada estação e do robô, rastreabilidade, expedição, comandos e estado da conexão).
 - **Bus:** `on` e `emit` sobre `window` com `CustomEvent`, no nome `smart40:<type>`.
 - **Cliente do broker:** `connectBroker`, a única conexão WebSocket da página com a planta.
+- **Safe State:** `getSafeState`, `useSafeState` e `commandBlockReason`, para os módulos saberem quando não mandar comandos e quando os dados estão congelados.
+- **Notificações:** `notify`, para avisar o operador (o App Shell mostra o toast e toca o som).
 - **Dev-tools:** Web Component `<smart40-devtools>` para disparar eventos, ver o log e simular cenários.
 
 > ⚠️ **Comandos na planta física**<br>
@@ -65,6 +67,13 @@ Os tipos do contrato (`Smart40Event`, `MachineTelemetryEvent`, `CommandRequested
 | `EVENT_TYPES` | Lista de todos os tipos do contrato |
 | `EVENT_PREFIX` | `"smart40:"`, prefixo do `CustomEvent` no `window` |
 | `connectBroker(url, options?)` | Conecta ao broker (só no App Shell). Veja [Cliente do broker](#cliente-do-broker) |
+| `getSafeState()`, `onSafeStateChange(fn)` | Safe State atual e aviso de mudança. Veja [Safe State](#safe-state) |
+| `useSafeState()` (em `@ffe-senai/smart40/react`) | O mesmo, como hook React |
+| `commandBlockReason(action)` | Por que um comando seria recusado agora, ou `null` |
+| `notify(n)`, `dismissNotification(id)` | Avisos para o operador. Veja [Notificações](#notificações) |
+| `validateEvent(event)` | Confere os dados de um evento contra o contrato |
+
+A referência completa, gerada do código pelo TypeDoc, sai com `npm run docs` (pasta `docs/`) e é publicada no GitHub Pages a cada push na `main`.
 
 ## Cliente do broker
 
@@ -81,10 +90,10 @@ broker.close();
 | Sentido | O que acontece |
 |---|---|
 | Broker → bus | Telemetria (`machine.telemetry`, `robot.telemetry`, `traceability.piece-scanned`, `expedition.metrics`) e `command.ack` viram `emit` |
-| Bus → broker | Todo `command.requested` emitido por um módulo é enviado ao broker. Sem conexão, volta um `command.ack` `REJECTED` na hora |
+| Bus → broker | `command.requested` emitido por um módulo é enviado ao broker. Sem conexão ou bloqueado pelo [Safe State](#safe-state), volta um `command.ack` `REJECTED` na hora, com o motivo |
 | Estado | `connection.state` a cada mudança: `CONNECTING`, `CONNECTED`, `DISCONNECTED` e `STALE` (conexão aberta, sem telemetria há mais de `staleAfterMs`). Leva `lastTelemetryAt` quando já chegou telemetria |
 
-Mensagens descartadas: JSON inválido, `type` fora do contrato, `schemaVersion` diferente da do pacote, e `command.requested`/`connection.state` vindos do broker (esses dois são da página). Os erros do broker (`{ tipo: "erro" }`) vão para o `console.warn`.
+Mensagens descartadas (com `console.warn`, sem derrubar a conexão): JSON inválido, `type` fora do contrato, `schemaVersion` diferente da do pacote, dados que não passam no `validateEvent`, e `command.requested`/`connection.state` vindos do broker (esses dois são da página). Os erros do broker (`{ tipo: "erro" }`) viram [notificação](#notificações).
 
 Reconexão com backoff exponencial: 1 s, 2 s, 4 s… até `maxBackoffMs`. Não reconecta quando o broker fecha com `4001` (token inválido) ou `4002` (outra conexão com o mesmo token assumiu). Chamar `connectBroker` de novo fecha a conexão anterior.
 
@@ -92,6 +101,57 @@ Reconexão com backoff exponencial: 1 s, 2 s, 4 s… até `maxBackoffMs`. Não r
 |---|---|---|
 | `staleAfterMs` | `3000` | Tempo sem telemetria até `STALE` (6 ciclos de 500 ms) |
 | `maxBackoffMs` | `15000` | Teto da espera entre tentativas |
+| `settleMs` | `1000` | Tempo de telemetria boa antes de sair do Safe State |
+
+## Safe State
+
+Enquanto não há certeza do estado da planta, a página recusa comandos que a movem. Quem calcula é o `connectBroker`, no App Shell; qualquer módulo lê o mesmo estado.
+
+| Entra quando | Motivo (`code`) | Comandos |
+|---|---|---|
+| Sem `connectBroker` (ex.: módulo rodando sozinho) | `NO_BROKER` | Todos recusados |
+| Conectando, desconectado, ou broker recusou o token (`4001`/`4002`) | `CONNECTING`, `DISCONNECTED`, `AUTH` | Todos recusados |
+| Telemetria congelada | `STALE` | Todos recusados |
+| Conectado, mas ainda sem telemetria válida | `AWAITING_TELEMETRY` | Só `STOP`, `EMERGENCY_STOP`, `RESET`, `ROBOT_PAUSE` |
+| Estação em `EMERGENCY`, `SAFETY_FAULT`, `ALARM`, `UNKNOWN`, `OFFLINE`, com `emergencyActive` ou sem `safetyInterlockOk` | `STATION_UNSAFE` (com `station`) | Só `STOP`, `EMERGENCY_STOP`, `RESET`, `ROBOT_PAUSE` |
+| Robô em `FAULT` | `ROBOT_FAULT` | Só `STOP`, `EMERGENCY_STOP`, `RESET`, `ROBOT_PAUSE` |
+
+Sai só com a conexão aberta, telemetria válida recebida depois da (re)conexão, nenhuma condição insegura, e isso mantido por `settleMs`. Ao perder a conexão, os dados das estações são esquecidos: o estado antigo nunca libera comandos.
+
+Os comandos de parada continuam passando com a planta em condição insegura: são eles que a levam a um estado seguro (`RESET` sai da emergência). Payload inválido é descartado, mas não ativa o Safe State: uma mensagem ruim não diz nada sobre a planta, e as válidas seguintes continuam chegando.
+
+```tsx
+import { useSafeState } from "@ffe-senai/smart40/react";
+
+function Painel() {
+  const safe = useSafeState(); // { active, reasons, stale, since?, frozenAt? }
+  return (
+    <>
+      <button disabled={safe.active}>Iniciar</button>
+      {/* stale: valores podem estar desatualizados; frozenAt: horário da última telemetria */}
+      <Valor className={safe.stale ? "opacity-50" : undefined} />
+    </>
+  );
+}
+```
+
+Sem React: `getSafeState()` e `onSafeStateChange(listener)`. `commandBlockReason(action)` diz se um comando seria recusado agora, para desabilitar o botão antes do clique. O `connectBroker` aplica a mesma regra de qualquer forma.
+
+## Notificações
+
+Canal da página para avisar o operador; não faz parte do contrato da planta. O App Shell mostra cada uma como toast e toca som em `alarm` e `error`.
+
+```ts
+import { dismissNotification, notify } from "@ffe-senai/smart40";
+
+notify({ level: "warning", title: "Peça rejeitada", message: "OP1024: cor divergente", source: "traceability" });
+
+// Persistente: fica até ser removida; o mesmo id substitui a anterior
+notify({ id: "ihm:porta", level: "alarm", title: "Porta aberta", persistent: true, source: "ihm" });
+dismissNotification("ihm:porta");
+```
+
+Níveis: `info`, `success`, `warning`, `error`, `alarm`. O Safe State publica as próprias notificações (ids `safe-state:*`), persistentes enquanto a condição durar: "Dados congelados", "Sem conexão com o broker", uma por estação insegura, robô em falha e token recusado.
 
 ## Dev-tools
 
@@ -128,4 +188,5 @@ A publicação usa o [trusted publishing](https://docs.npmjs.com/trusted-publish
 |---|---|
 | `npm run check` | Tipagem TypeScript |
 | `npm run build` | Gera o `dist/` |
-| `npm test` | Build e testes do `connectBroker` contra um broker de teste (Node 22+) |
+| `npm test` | Build e testes do `connectBroker`, Safe State e validação contra um broker de teste (Node 22+) |
+| `npm run docs` | Referência TypeDoc em `docs/` |

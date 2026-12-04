@@ -13,6 +13,10 @@
     "./dev-tools": {
       "types": "./dist/dev-tools.d.ts",
       "import": "./dist/dev-tools.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
     }
   },
   "files": [
@@ -27,7 +31,8 @@
     "check": "tsc --noEmit",
     "prepublishOnly": "npm run build",
     "test": "npm run build && node --test",
-    "prepare": "tsc"
+    "prepare": "tsc",
+    "docs": "typedoc"
   },
   "repository": {
     "type": "git",
@@ -38,7 +43,18 @@
     "access": "public"
   },
   "devDependencies": {
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "typedoc": "^0.28.20",
     "typescript": "~6.0.3",
     "ws": "^8.23.1"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

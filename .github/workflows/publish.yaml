@@ -28,6 +28,9 @@ jobs:
       - name: Check
         run: npm run check
 
+      - name: Test
+        run: npm test
+
       - name: Tag must match package version
         run: |
           version=$(node -p "require('./package.json').version")
