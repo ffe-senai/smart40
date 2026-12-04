@@ -13,6 +13,7 @@ Pacote compartilhado pelos módulos da [Estação SMART 4.0](https://github.com/
 - **Cliente do broker:** `connectBroker`, a única conexão WebSocket da página com a planta.
 - **Safe State:** `getSafeState`, `useSafeState` e `commandBlockReason`, para os módulos saberem quando não mandar comandos e quando os dados estão congelados.
 - **Notificações:** `notify`, para avisar o operador (o App Shell mostra o toast e toca o som).
+- **ui-kit:** componentes industriais (LED, botões, mostrador, chave seletora, tabela) em React (`@ffe-senai/smart40/ui-kit`) e como Web Components (`@ffe-senai/smart40/ui-kit/elements`), gerados pelo compilador React → Web Component do próprio pacote.
 - **Dev-tools:** Web Component `<smart40-devtools>` para disparar eventos, ver o log e simular cenários.
 
 > ⚠️ **Comandos na planta física**<br>
@@ -153,6 +154,59 @@ dismissNotification("ihm:porta");
 
 Níveis: `info`, `success`, `warning`, `error`, `alarm`. O Safe State publica as próprias notificações (ids `safe-state:*`), persistentes enquanto a condição durar: "Dados congelados", "Sem conexão com o broker", uma por estação insegura, robô em falha e token recusado.
 
+## ui-kit
+
+Componentes do painel, nas cores de sinalização do tema (`--smart-*`). Demonstração ao vivo, com tema claro e escuro: a página `ui-kit/` do GitHub Pages do pacote (gerada por `npm run docs` a partir de [`examples/ui-kit.html`](examples/ui-kit.html)).
+
+| Componente React | Web Component | Props / atributos | Evento |
+|---|---|---|---|
+| `StatusLed` | `<smart-led>` | `status` (`ok`, `warning`, `danger`, `off`, `info`), `label`, `blink`, `size` | |
+| `IndustrialButton` | `<smart-button>` | `variant` (`neutral`, `start`, `stop`, `reset`, `warning`, `emergency`), `size`, `disabled`, `disabled-reason` | `onPress` / `press` |
+| `Gauge` | `<smart-gauge>` | `value`, `min`, `max`, `unit`, `label`, `warning`, `danger`, `decimals`, `stale` | |
+| `SelectorSwitch` | `<smart-selector>` | `options` (JSON), `value`, `label`, `disabled` | `onChange` / `change` (valor em `detail`) |
+| `DataTable` | `<smart-table>` | `columns`, `rows` (JSON ou propriedade), `caption`, `empty`, `row-key`, `stale` | |
+
+**React** (o grupo já usa React): o CSS é injetado sozinho no `document` ou no shadow root onde o componente monta, inclusive dentro do App Shell.
+
+```tsx
+import { IndustrialButton, StatusLed } from "@ffe-senai/smart40/ui-kit";
+import { commandBlockReason } from "@ffe-senai/smart40";
+import { useSafeState } from "@ffe-senai/smart40/react";
+
+function Comandos() {
+  const safe = useSafeState();
+  const blocked = commandBlockReason("START", safe);
+  return (
+    <>
+      <StatusLed status={safe.active ? "danger" : "ok"} label={safe.active ? "Safe State" : "Liberado"} />
+      <IndustrialButton variant="start" disabled={!!blocked} disabledReason={blocked ?? undefined} onPress={iniciar}>
+        Iniciar
+      </IndustrialButton>
+    </>
+  );
+}
+```
+
+**Web Components** (qualquer framework ou HTML puro): importar registra as tags. O bundle traz o próprio React (cerca de 230 KB minificado).
+
+```html
+<script type="module">import "@ffe-senai/smart40/ui-kit/elements";</script>
+<smart-gauge value="42" max="100" unit="%" label="Velocidade" warning="70" danger="90"></smart-gauge>
+<smart-button variant="stop">Parar</smart-button>
+<script>document.querySelector("smart-button").addEventListener("press", () => parar());</script>
+```
+
+### Compilador React → Web Component
+
+`defineElement({ tag, component, props, events, slot })` transforma um componente React num Custom Element com Shadow DOM. É assim que as tags acima são geradas, e serve para os grupos publicarem os próprios componentes:
+
+- atributos (kebab-case) e propriedades (camelCase) viram props, convertidas pelo tipo (`string`, `number`, `boolean`, `json`);
+- callbacks viram `CustomEvent` (`bubbles` e `composed`, argumento em `detail`);
+- `slot: true` passa o conteúdo do elemento como `children`;
+- o CSS do kit é adotado no shadow root com uma folha por documento (`adoptedStyleSheets`), e as variáveis do tema atravessam o shadow;
+- mover o elemento no DOM (o Dockview faz isso) não desmonta o React;
+- só registra a tag se ela ainda não existe: cada módulo do App Shell traz a própria cópia do pacote, e vale a versão de quem registrou primeiro.
+
 ## Dev-tools
 
 ```ts
@@ -188,5 +242,5 @@ A publicação usa o [trusted publishing](https://docs.npmjs.com/trusted-publish
 |---|---|
 | `npm run check` | Tipagem TypeScript |
 | `npm run build` | Gera o `dist/` |
-| `npm test` | Build e testes do `connectBroker`, Safe State e validação contra um broker de teste (Node 22+) |
-| `npm run docs` | Referência TypeDoc em `docs/` |
+| `npm test` | Build e testes: `connectBroker`, Safe State e validação contra um broker de teste; ui-kit no Chromium (Playwright) |
+| `npm run docs` | Referência TypeDoc em `docs/` e a demonstração do ui-kit em `docs/ui-kit/` |

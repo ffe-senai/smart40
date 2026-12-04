@@ -29,7 +29,9 @@ jobs:
         run: npm run check
 
       - name: Test
-        run: npm test
+        run: |
+          npx playwright install --with-deps chromium
+          npm test
 
       - name: Tag must match package version
         run: |

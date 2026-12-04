@@ -1,6 +1,6 @@
 {
   "$schema": "https://typedoc.org/schema.json",
-  "entryPoints": ["src/index.ts", "src/react.ts", "src/dev-tools.ts"],
+  "entryPoints": ["src/index.ts", "src/react.ts", "src/ui-kit/index.ts", "src/ui-kit/elements.ts", "src/dev-tools.ts"],
   "out": "docs",
   "name": "@ffe-senai/smart40",
   "readme": "README.md",

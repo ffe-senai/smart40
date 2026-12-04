@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ui-kit SMART 4.0</title>
+<style>
+  /* Tokens do tema (os mesmos do App Shell). Os componentes leem as variáveis --smart-*. */
+  :root[data-theme="dark"] {
+    --smart-bg-app: #0f172a; --smart-bg-surface: #1e293b; --smart-bg-surface-hover: #334155; --smart-bg-input: #020617;
+    --smart-border-color: #334155; --smart-text-primary: #f8fafc; --smart-text-secondary: #94a3b8;
+    --smart-text-muted: #64748b; --smart-text-digital: #22d3ee;
+  }
+  :root[data-theme="light"] {
+    --smart-bg-app: #f1f5f9; --smart-bg-surface: #ffffff; --smart-bg-surface-hover: #e2e8f0; --smart-bg-input: #e2e8f0;
+    --smart-border-color: #cbd5e1; --smart-text-primary: #0f172a; --smart-text-secondary: #475569;
+    --smart-text-muted: #94a3b8; --smart-text-digital: #0369a1;
+  }
+  body { margin: 0; padding: 24px 16px; background: var(--smart-bg-app); color: var(--smart-text-primary);
+    font: 14px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 18px; letter-spacing: .08em; text-transform: uppercase; margin: 0; }
+  h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--smart-text-secondary); margin: 0 0 12px; }
+  section { overflow: hidden; background: var(--smart-bg-surface); border: 1px solid var(--smart-border-color); border-radius: 8px; padding: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  code { font-size: 12px; color: var(--smart-text-secondary); }
+  #log { font: 12px/1.6 ui-monospace, monospace; color: var(--smart-text-secondary); min-height: 3em; margin: 0; white-space: pre-wrap; }
+  button.theme { background: none; border: 1px solid var(--smart-border-color); color: inherit; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+</style>
+<script type="module" src="./elements.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ui-kit · Estação SMART 4.0</h1>
+    <button class="theme" type="button" id="theme">Tema claro</button>
+  </header>
+
+  <section>
+    <h2>LED de status · <code>&lt;smart-led&gt;</code></h2>
+    <div class="row">
+      <smart-led status="ok" label="Operando"></smart-led>
+      <smart-led status="warning" label="Aguardando" blink></smart-led>
+      <smart-led status="danger" label="Emergência"></smart-led>
+      <smart-led status="info" label="Manual"></smart-led>
+      <smart-led status="off" label="Desligado"></smart-led>
+    </div>
+  </section>
+
+  <section>
+    <h2>Botões industriais · <code>&lt;smart-button&gt;</code> (evento <code>press</code>)</h2>
+    <div class="row">
+      <smart-button variant="start">Iniciar</smart-button>
+      <smart-button variant="stop">Parar</smart-button>
+      <smart-button variant="reset">Reset</smart-button>
+      <smart-button variant="warning">Ciclo único</smart-button>
+      <smart-button>Neutro</smart-button>
+      <smart-button variant="start" disabled disabled-reason="Safe State: telemetria congelada">Bloqueado</smart-button>
+      <smart-button variant="emergency"></smart-button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Mostradores · <code>&lt;smart-gauge&gt;</code></h2>
+    <div class="row">
+      <smart-gauge id="g1" value="42" max="100" unit="%" label="Velocidade" warning="70" danger="90"></smart-gauge>
+      <smart-gauge value="78" max="100" unit="°C" label="Temperatura" warning="70" danger="90"></smart-gauge>
+      <smart-gauge value="95" max="100" unit="bar" label="Pressão" warning="70" danger="90" decimals="1"></smart-gauge>
+      <smart-gauge value="12" max="16" unit="peças" label="Magazine" stale></smart-gauge>
+    </div>
+  </section>
+
+  <section>
+    <h2>Chave seletora · <code>&lt;smart-selector&gt;</code> (evento <code>change</code>)</h2>
+    <div class="row">
+      <smart-selector id="mode" label="Modo" value="AUTOMATIC"
+        options='[{"value":"MANUAL","label":"Man"},{"value":"AUTOMATIC","label":"Auto"}]'></smart-selector>
+      <smart-selector label="Velocidade" value="2"
+        options='[{"value":"1","label":"1"},{"value":"2","label":"2"},{"value":"3","label":"3"}]'></smart-selector>
+    </div>
+  </section>
+
+  <section>
+    <h2>Tabela · <code>&lt;smart-table&gt;</code></h2>
+    <smart-table id="table" caption="Estações" row-key="station"></smart-table>
+  </section>
+
+  <section>
+    <h2>Eventos</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script type="module">
+  const log = document.getElementById("log");
+  const write = (text) => { log.textContent = `${new Date().toLocaleTimeString()}  ${text}\n${log.textContent}`.slice(0, 2000); };
+  document.addEventListener("press", (e) => write(`press: ${e.target.getAttribute("variant") ?? "neutral"}`));
+  document.addEventListener("change", (e) => {
+    if (e.target.localName !== "smart-selector") return;
+    e.target.value = e.detail; // controlado: quem usa decide aceitar a mudança
+    write(`change: ${e.target.getAttribute("label")} = ${e.detail}`);
+  });
+
+  const table = document.getElementById("table");
+  table.columns = [
+    { key: "station", label: "Estação" },
+    { key: "status", label: "Status" },
+    { key: "mode", label: "Modo" },
+    { key: "cycle", label: "Ciclo (ms)", align: "right" },
+  ];
+  table.rows = [
+    { station: "Estoque", status: "RUNNING", mode: "AUTOMATIC", cycle: 42500 },
+    { station: "Processo", status: "IDLE", mode: "AUTOMATIC", cycle: 0 },
+    { station: "Montagem", status: "ALARM", mode: "MANUAL", cycle: null },
+    { station: "Expedição", status: "RUNNING", mode: "AUTOMATIC", cycle: 38100 },
+  ];
+
+  const gauge = document.getElementById("g1");
+  setInterval(() => { gauge.value = Math.round(40 + Math.random() * 55); }, 1500);
+
+  const theme = document.getElementById("theme");
+  theme.addEventListener("click", () => {
+    const light = document.documentElement.dataset.theme === "dark";
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    theme.textContent = light ? "Tema escuro" : "Tema claro";
+  });
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 {
   "name": "@ffe-senai/smart40",
   "version": "0.1.0",
-  "description": "Contrato de eventos SMART 4.0, bus (window CustomEvent) e dev-tools para os módulos da Estação SMART 4.0",
+  "description": "Contrato de eventos SMART 4.0, bus, cliente do broker, Safe State, ui-kit (React e Web Components) e dev-tools da Estação SMART 4.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,6 +17,14 @@
     "./react": {
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
+    },
+    "./ui-kit": {
+      "types": "./dist/ui-kit/index.d.ts",
+      "import": "./dist/ui-kit/index.js"
+    },
+    "./ui-kit/elements": {
+      "types": "./dist/ui-kit/elements.d.ts",
+      "import": "./dist/ui-kit/elements.js"
     }
   },
   "files": [
@@ -24,15 +32,16 @@
     "src"
   ],
   "sideEffects": [
-    "./dist/dev-tools.js"
+    "./dist/dev-tools.js",
+    "./dist/ui-kit/elements.js"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/build-ui-kit.mjs",
     "check": "tsc --noEmit",
     "prepublishOnly": "npm run build",
     "test": "npm run build && node --test",
-    "prepare": "tsc",
-    "docs": "typedoc"
+    "prepare": "npm run build",
+    "docs": "typedoc && node scripts/build-ui-kit.mjs showcase"
   },
   "repository": {
     "type": "git",
@@ -44,16 +53,24 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.63.0",
     "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typedoc": "^0.28.20",
     "typescript": "~6.0.3",
     "ws": "^8.23.1"
   },
   "peerDependencies": {
-    "react": ">=18"
+    "react": ">=18",
+    "react-dom": ">=18"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "react-dom": {
       "optional": true
     }
   },
@@ -64,6 +81,12 @@
       ],
       "dev-tools": [
         "./dist/dev-tools.d.ts"
+      ],
+      "ui-kit": [
+        "./dist/ui-kit/index.d.ts"
+      ],
+      "ui-kit/elements": [
+        "./dist/ui-kit/elements.d.ts"
       ]
     }
   }
