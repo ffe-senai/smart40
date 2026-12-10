@@ -219,11 +219,23 @@ import "@ffe-senai/smart40/dev-tools";
 
 O componente ocupa todo o container que o recebe. Ele tem:
 
+- **Agente simulado:** botão Iniciar/Parar agente (veja abaixo).
 - **Disparar evento:** tipo, origem (`mock` ou `gateway`) e os dados em JSON, já preenchidos com um exemplo.
 - **Cenários:** operação normal, alarme na máquina, emergência, falha no robô, peça rejeitada, comando simulado e conexão perdida.
 - **Log:** todos os eventos que passam pelo bus, inclusive os emitidos pelos módulos, com o JSON de cada um.
 
 É HTML, CSS e JS sem framework e sem dependências, com Shadow DOM. As cores usam as variáveis `--smart-*` do tema do App Shell, quando presentes.
+
+### Agente simulado
+
+Simula a bancada na própria aba, sem o agente local: a telemetria das 4 estações e do robô a cada 500 ms e a resposta aos comandos (`simulation: true` volta SIMULATED; `false` escreve nos CLPs simulados e volta ACCEPTED). Enquanto ele roda, o `connectBroker` usa o agente simulado no lugar do broker, então o indicador de conexão, os dados congelados e o Safe State funcionam igual. Ao parar, a conexão volta ao broker (ou fica DISCONNECTED com `connectBroker(null)`).
+
+```ts
+import { startSimulatedAgent, stopSimulatedAgent, isSimulatedAgentRunning } from "@ffe-senai/smart40";
+import { useSimulatedAgent } from "@ffe-senai/smart40/react";
+```
+
+Só vale para a aba que o iniciou; nada passa pelo broker. Com a bancada real, quem publica é o agente local (Node), que usa o mesmo CLP simulado quando roda com `SIMULAR=true`.
 
 ## Publicação
 

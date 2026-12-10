@@ -2,6 +2,7 @@ import { EVENT_TYPES, createEvent, emit, on, type Smart40EventType } from "./bus
 import { SCHEMA_VERSION, type ConnectionState, type Smart40Event } from "./contract.js";
 import { notify } from "./notify.js";
 import { commandBlockReason, createSafeStateMonitor } from "./safe-state.js";
+import { createSimulatedAgentSocket, isSimulatedAgentRunning, onSimulatedAgentChange, type BrokerSocket } from "./simulator.js";
 import { validateEvent } from "./validate.js";
 
 /**
@@ -17,6 +18,7 @@ import { validateEvent } from "./validate.js";
  * - Mensagens `{ tipo: "erro" }` do broker viram notificação.
  * - Publica `connection.state`: CONNECTING, CONNECTED, DISCONNECTED e STALE (conexão aberta, mas sem
  *   telemetria há mais de `staleAfterMs`).
+ * - Com o agente simulado ligado (`startSimulatedAgent`), troca o broker por ele; ao desligar, volta ao broker.
  */
 
 export interface BrokerOptions {
@@ -53,6 +55,9 @@ const NO_RETRY: Record<number, string> = {
 };
 
 let active: BrokerConnection | null = null;
+
+/** `WebSocket.OPEN`, sem depender do global (o agente simulado também usa). */
+const OPEN = 1;
 
 /** Descartes por tipo, para não inundar o console quando um publicador manda tudo errado. */
 const dropped = new Map<string, number>();
@@ -97,16 +102,17 @@ function parse(raw: unknown): Smart40Event | null {
 
 /**
  * Conecta ao broker. Chame uma vez, no App Shell. Uma nova chamada fecha a conexão anterior.
- * @param url URL do broker com o token, ex.: `wss://smart40-broker.onrender.com?token=unidade1-grupo1`
+ * @param url URL do broker com o token, ex.: `wss://smart40-broker.onrender.com?token=unidade1-grupo1`.
+ *   `null`: sem broker, só o agente simulado; com ele desligado, a conexão fica DISCONNECTED.
  */
-export function connectBroker(url: string, options: BrokerOptions = {}): BrokerConnection {
+export function connectBroker(url: string | null, options: BrokerOptions = {}): BrokerConnection {
   const { staleAfterMs = 3000, maxBackoffMs = 15000, settleMs = 1000 } = options;
   if (active) {
     console.warn("[smart40] connectBroker chamado de novo: a conexão anterior foi fechada");
     active.close();
   }
 
-  let socket: WebSocket | null = null;
+  let socket: BrokerSocket | null = null;
   let state: ConnectionState = "DISCONNECTED";
   let attempts = 0;
   let closed = false;
@@ -122,9 +128,15 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
     emit(createEvent("connection.state", lastTelemetryAt ? { state, lastTelemetryAt } : { state }, "gateway"));
   };
 
-  const open = () => {
-    setState("CONNECTING");
-    const ws = new WebSocket(url);
+  /** `quiet`: troca para o agente simulado, que abre na hora; sem passar por CONNECTING (nem pelo aviso dele). */
+  const open = (quiet = false) => {
+    const simulated = isSimulatedAgentRunning();
+    if (!simulated && !url) {
+      setState("DISCONNECTED");
+      return;
+    }
+    if (!quiet) setState("CONNECTING");
+    const ws: BrokerSocket = simulated ? createSimulatedAgentSocket() : (new WebSocket(url!) as unknown as BrokerSocket);
     socket = ws;
 
     ws.onopen = () => {
@@ -171,7 +183,7 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
   const offCommands = on("command.requested", (event) => {
     if (event.source === "gateway") return; // nunca reenviar o que veio de fora
     const blocked =
-      socket?.readyState === WebSocket.OPEN ? commandBlockReason(event.data.action) : "Sem conexão com o broker";
+      socket?.readyState === OPEN ? commandBlockReason(event.data.action) : "Sem conexão com o broker";
     if (!blocked) {
       socket!.send(JSON.stringify(event));
       return;
@@ -179,6 +191,17 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
     emit(
       createEvent("command.ack", { commandId: event.data.commandId, result: "REJECTED", message: blocked }, "gateway"),
     );
+  });
+
+  // Agente simulado ligou ou desligou: troca a conexão na hora, sem backoff.
+  const offSimulated = onSimulatedAgentChange((running) => {
+    if (closed) return;
+    clearTimeout(retryTimer);
+    attempts = 0;
+    const previous = socket;
+    socket = null; // o onclose da anterior é ignorado
+    previous?.close();
+    open(running);
   });
 
   const connection: BrokerConnection = {
@@ -191,6 +214,7 @@ export function connectBroker(url: string, options: BrokerOptions = {}): BrokerC
       clearTimeout(retryTimer);
       clearInterval(staleTimer);
       offCommands();
+      offSimulated();
       socket?.close();
       socket = null;
       setState("DISCONNECTED");

@@ -1,5 +1,6 @@
 import { EVENT_TYPES, createEvent, emit, on, type Smart40EventData, type Smart40EventType } from "./bus.js";
 import type { EventSource, Smart40Event } from "./contract.js";
+import { isSimulatedAgentRunning, onSimulatedAgentChange, startSimulatedAgent, stopSimulatedAgent } from "./simulator.js";
 
 /**
  * <smart40-devtools>: dispara eventos do contrato, mostra o log de tudo que passa pelo bus
@@ -166,6 +167,10 @@ const STYLE = /* css */ `
   button { cursor: pointer; }
   button:hover { background: var(--smart-bg-surface-hover, #334155); }
   button.primary { background: var(--smart-accent-primary, #0284c7); border-color: transparent; color: #fff; }
+  button.stop { background: transparent; border-color: var(--smart-status-danger, #ef4444); color: var(--smart-status-danger, #ef4444); }
+  .agent { display: flex; align-items: center; gap: 8px; color: var(--smart-text-secondary, #94a3b8); font-size: 12px; }
+  .agent::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--smart-status-off, #64748b); }
+  .agent[data-running]::before { background: var(--smart-status-ok, #22c55e); box-shadow: 0 0 8px var(--smart-status-ok, #22c55e); }
   .scenarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
   .error { min-height: 1.4em; color: var(--smart-status-danger, #ef4444); font-size: 12px; }
   .log-head { display: flex; align-items: center; gap: 8px; }
@@ -191,6 +196,10 @@ const STYLE = /* css */ `
 const TEMPLATE = /* html */ `
   <div class="layout">
     <section class="side">
+      <h2>Agente simulado</h2>
+      <p class="agent" role="status"></p>
+      <button name="agent"></button>
+
       <h2>Disparar evento</h2>
       <label>Tipo <select name="type"></select></label>
       <label>Origem
@@ -240,11 +249,30 @@ export class Smart40DevTools extends HTMLElement {
       button.addEventListener("click", scenario.run);
       scenarios.append(button);
     }
+    this.#get("button[name=agent]").addEventListener("click", () =>
+      isSimulatedAgentRunning() ? stopSimulatedAgent() : startSimulatedAgent(),
+    );
+    this.#showAgent();
     this.#clear();
   }
 
   connectedCallback() {
     this.#unsubscribe = EVENT_TYPES.map((type) => on(type, (event) => this.#log(event)));
+    this.#unsubscribe.push(onSimulatedAgentChange(() => this.#showAgent()));
+    this.#showAgent();
+  }
+
+  /** Botão e texto do agente simulado, conforme ele está ligado ou não. */
+  #showAgent() {
+    const running = isSimulatedAgentRunning();
+    const status = this.#get(".agent");
+    const button = this.#get("button[name=agent]");
+    status.toggleAttribute("data-running", running);
+    status.textContent = running
+      ? "Rodando nesta aba: telemetria das 4 estações e do robô a cada 500 ms, e resposta aos comandos."
+      : "Desligado. Simula a bancada nesta aba, sem o agente local.";
+    button.textContent = running ? "Parar agente" : "Iniciar agente";
+    button.className = running ? "stop" : "primary";
   }
 
   disconnectedCallback() {
