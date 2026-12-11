@@ -1,6 +1,6 @@
 {
   "name": "@ffe-senai/smart40",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Contrato de eventos SMART 4.0, bus, cliente do broker, Safe State, ui-kit (React e Web Components) e dev-tools da Estação SMART 4.0",
   "type": "module",
   "main": "./dist/index.js",
